@@ -5,9 +5,11 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -24,17 +26,17 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -60,6 +62,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.devjhawar.myhabits.R
 import com.devjhawar.myhabits.data.Habit
+import com.devjhawar.myhabits.data.bestStreak
+import com.devjhawar.myhabits.data.currentStreak
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.YearMonth
@@ -77,6 +81,7 @@ internal fun HistoryScreen(
     habit: Habit,
     today: LocalDate,
     onBack: () -> Unit,
+    onEdit: (String, String) -> Unit,
     onDelete: () -> Unit,
     onToggle: (LocalDate) -> Unit,
 ) {
@@ -84,16 +89,23 @@ internal fun HistoryScreen(
     var browsingMonth by rememberSaveable(habit.id) { mutableStateOf<String?>(null) }
     var browsingYear by rememberSaveable(habit.id) { mutableIntStateOf(today.year) }
     var showDeleteDialog by rememberSaveable(habit.id) { mutableStateOf(false) }
+    var showEditDialog by rememberSaveable(habit.id) { mutableStateOf(false) }
     val month = browsingMonth?.let(YearMonth::parse) ?: currentMonth
 
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         Column(Modifier.widthIn(max = 560.dp).fillMaxSize()) {
-            HistoryTopBar(habit.name, onBack, onDelete = { showDeleteDialog = true })
+            HistoryTopBar(
+                habit.name,
+                onBack,
+                onEdit = { showEditDialog = true },
+                onDelete = { showDeleteDialog = true },
+            )
             Column(
                 modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
                     .padding(start = 16.dp, top = 8.dp, end = 16.dp, bottom = 24.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
+                HabitStats(habit, today)
                 HabitPanel {
                     PeriodHeader(
                         title = month.format(MonthAndYear),
@@ -119,27 +131,62 @@ internal fun HistoryScreen(
     }
 
     if (showDeleteDialog) {
-        AlertDialog(
-            onDismissRequest = { showDeleteDialog = false },
-            title = { Text(stringResource(R.string.delete_title, habit.name)) },
-            text = { Text(stringResource(R.string.delete_message)) },
-            confirmButton = {
-                TextButton(onClick = {
-                    showDeleteDialog = false
-                    onDelete()
-                }) {
-                    Text(stringResource(R.string.delete), color = MaterialTheme.colorScheme.error)
-                }
+        DeleteHabitDialog(
+            habitName = habit.name,
+            onDismiss = { showDeleteDialog = false },
+            onDelete = {
+                showDeleteDialog = false
+                onDelete()
             },
-            dismissButton = {
-                TextButton(onClick = { showDeleteDialog = false }) { Text(stringResource(R.string.cancel)) }
+        )
+    }
+    if (showEditDialog) {
+        HabitEditorDialog(
+            habit = habit,
+            onDismiss = { showEditDialog = false },
+            onSave = { name, iconKey ->
+                onEdit(name, iconKey)
+                showEditDialog = false
             },
         )
     }
 }
 
 @Composable
-private fun HistoryTopBar(name: String, onBack: () -> Unit, onDelete: () -> Unit) {
+private fun HabitStats(habit: Habit, today: LocalDate) {
+    val current = remember(habit.checkedDates, today) { habit.currentStreak(today) }
+    val best = remember(habit.checkedDates, today) { habit.bestStreak(today) }
+    Row(
+        Modifier.fillMaxWidth().height(IntrinsicSize.Min),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        StatTile(Modifier.weight(1f).fillMaxHeight(), R.string.current_streak, current)
+        StatTile(Modifier.weight(1f).fillMaxHeight(), R.string.best_streak, best)
+        StatTile(Modifier.weight(1f).fillMaxHeight(), R.string.total_check_ins, habit.checkedDates.size)
+    }
+}
+
+@Composable
+private fun StatTile(modifier: Modifier, label: Int, value: Int) {
+    Surface(modifier, shape = HabitCardShape, border = HabitCardBorder) {
+        Column(
+            Modifier.padding(horizontal = 6.dp, vertical = 12.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center,
+        ) {
+            Text(value.toString(), style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.primary)
+            Text(
+                text = stringResource(label),
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+            )
+        }
+    }
+}
+
+@Composable
+private fun HistoryTopBar(name: String, onBack: () -> Unit, onEdit: () -> Unit, onDelete: () -> Unit) {
     var menuOpen by remember { mutableStateOf(false) }
 
     Row(
@@ -157,6 +204,9 @@ private fun HistoryTopBar(name: String, onBack: () -> Unit, onDelete: () -> Unit
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
+        IconButton(onClick = onEdit) {
+            Icon(Icons.Default.Edit, contentDescription = stringResource(R.string.edit_habit))
+        }
         Box {
             IconButton(onClick = { menuOpen = true }) {
                 Icon(Icons.Default.MoreVert, contentDescription = stringResource(R.string.more_options))
@@ -248,7 +298,7 @@ private fun CalendarCell(
     modifier: Modifier,
 ) {
     val background = when {
-        date == null -> FillerGray
+        date == null -> MaterialTheme.colorScheme.surfaceContainerLowest
         checked -> CheckedGreen
         else -> UncheckedGray
     }
@@ -277,7 +327,7 @@ private fun CalendarCell(
             text = date.dayOfMonth.toString(),
             style = MaterialTheme.typography.bodyMedium,
             fontWeight = if (checked) FontWeight.Bold else FontWeight.Medium,
-            color = if (checked) Color.White else MaterialTheme.colorScheme.onSurface,
+            color = if (checked) Color.White else HabitColors.onSurface,
         )
     }
 }
@@ -312,6 +362,7 @@ private fun YearHeatmap(year: Int, checkedDates: Set<String>) {
 @Composable
 private fun HeatmapGrid(half: HeatmapHalf, checkedDates: Set<String>, cellSize: Dp, gap: Dp) {
     val labelColor = MaterialTheme.colorScheme.onSurfaceVariant
+    val fillerColor = MaterialTheme.colorScheme.surfaceContainerLowest
     val pitch = with(LocalDensity.current) { (cellSize.roundToPx() + gap.roundToPx()).toDp() }
 
     Column(verticalArrangement = Arrangement.spacedBy(gap)) {
@@ -344,7 +395,7 @@ private fun HeatmapGrid(half: HeatmapHalf, checkedDates: Set<String>, cellSize: 
                     repeat(half.weeks) { week ->
                         val date = half.firstSunday.plusDays(week * 7L + weekday)
                         val color = when {
-                            date.isBefore(half.firstDate) || !date.isBefore(half.endExclusive) -> FillerGray
+                            date.isBefore(half.firstDate) || !date.isBefore(half.endExclusive) -> fillerColor
                             date.toString() in checkedDates -> CheckedGreen
                             else -> UncheckedGray
                         }

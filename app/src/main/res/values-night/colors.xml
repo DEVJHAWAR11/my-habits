@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="app_background">#121212</color>
+    <color name="widget_card">#1E1F1E</color>
+    <color name="widget_border">#363936</color>
+    <color name="widget_icon">#BABDBA</color>
+</resources>

@@ -5,4 +5,7 @@
     <color name="checked_green">#2E7D32</color>
     <color name="unchecked_gray">#E6E6E6</color>
     <color name="card_border">#E7E3DF</color>
+    <color name="widget_card">#FFFFFF</color>
+    <color name="widget_border">@color/card_border</color>
+    <color name="widget_icon">@color/primary_green</color>
 </resources>
