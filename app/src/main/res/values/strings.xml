@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">My Habits</string>
+    <string name="habits_title">My habits</string>
+    <string name="add_habit">Add habit</string>
+    <string name="habit_name">Habit name</string>
+    <string name="save">Save</string>
+    <string name="cancel">Cancel</string>
+    <string name="delete">Delete</string>
+    <string name="delete_habit">Delete habit</string>
+    <string name="delete_title">Delete %1$s?</string>
+    <string name="delete_message">This will also delete its checkmarks.</string>
+    <string name="more_options">More options</string>
+    <string name="back">Back</string>
+    <string name="no_habits">No habits yet</string>
+    <string name="month_summary">%1$s summary</string>
+    <string name="month_progress">%1$d / %2$d</string>
+    <string name="year_overview">%1$d overview</string>
+    <string name="previous_month">Previous month</string>
+    <string name="next_month">Next month</string>
+    <string name="previous_year">Previous year</string>
+    <string name="next_year">Next year</string>
+    <string name="checked">Checked</string>
+    <string name="unchecked">Unchecked</string>
+    <string name="widget_description">See and check off this week’s habits.</string>
+    <string name="widget_day_description">%1$s, %2$s, %3$s</string>
+</resources>
