@@ -72,7 +72,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private val requestNotifications = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if (granted) setReminderEnabled(true)
+        if (granted) updateReminderEnabled(true)
         else Toast.makeText(this, R.string.notification_permission_denied, Toast.LENGTH_SHORT).show()
     }
 
