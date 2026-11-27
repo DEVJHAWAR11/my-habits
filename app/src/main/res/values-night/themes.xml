@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <style name="Theme.MyHabits" parent="android:style/Theme.Material.NoActionBar">
-        <item name="android:colorAccent">@color/primary_green</item>
+    <style name="Theme.Dayform" parent="android:style/Theme.Material.NoActionBar">
+        <item name="android:colorAccent">@color/dayform_lime</item>
         <item name="android:windowBackground">@color/app_background</item>
         <item name="android:windowLightStatusBar">false</item>
         <item name="android:windowLightNavigationBar">false</item>

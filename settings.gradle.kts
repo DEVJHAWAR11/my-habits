@@ -14,5 +14,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "My Habits"
+rootProject.name = "Dayform"
 include(":app")

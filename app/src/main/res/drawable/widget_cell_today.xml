@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <shape xmlns:android="http://schemas.android.com/apk/res/android">
-    <solid android:color="@color/unchecked_gray" />
-    <corners android:radius="4dp" />
-    <stroke android:width="2dp" android:color="@color/checked_green" />
+    <solid android:color="@color/dayform_beige" />
+    <corners android:radius="5dp" />
+    <stroke android:width="2dp" android:color="@color/dayform_cobalt" />
 </shape>

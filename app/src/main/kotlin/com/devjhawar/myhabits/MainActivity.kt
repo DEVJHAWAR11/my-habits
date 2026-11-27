@@ -20,8 +20,6 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.Scaffold
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
@@ -34,15 +32,18 @@ import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
+import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
+import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.devjhawar.myhabits.data.AppPreferences
 import com.devjhawar.myhabits.data.HabitRepository
 import com.devjhawar.myhabits.data.ThemeChoice
 import com.devjhawar.myhabits.ui.DashboardScreen
+import com.devjhawar.myhabits.ui.HabitEditorScreen
 import com.devjhawar.myhabits.ui.HabitTheme
 import com.devjhawar.myhabits.ui.HistoryScreen
 import com.devjhawar.myhabits.ui.SettingsScreen
@@ -112,19 +113,20 @@ class MainActivity : ComponentActivity() {
         setContent {
             val systemDark = isSystemInDarkTheme()
             val dark = theme == ThemeChoice.Dark || (theme == ThemeChoice.System && systemDark)
-            SideEffect {
-                insetsController.isAppearanceLightStatusBars = !dark
-                insetsController.isAppearanceLightNavigationBars = !dark
-            }
             val updates by updateChecker.status.collectAsStateWithLifecycle()
             HabitTheme(dark = dark) {
-                MyHabitsApp(
+                DayformApp(
                     repository = repository,
+                    dark = dark,
                     today = today,
                     update = updates.banner,
                     onDownloadUpdate = ::openLink,
                     onDismissUpdate = updateChecker::dismiss,
                     onHabitsChanged = { requestWidgetUpdate(applicationContext) },
+                    onSystemBarAppearance = { darkStatusIcons, darkNavigationIcons ->
+                        insetsController.isAppearanceLightStatusBars = darkStatusIcons
+                        insetsController.isAppearanceLightNavigationBars = darkNavigationIcons
+                    },
                     settings = { onBack ->
                         SettingsScreen(
                             theme = theme,
@@ -135,17 +137,19 @@ class MainActivity : ComponentActivity() {
                             onThemeChange = {
                                 preferences.theme = it
                                 theme = it
+                                requestWidgetUpdate(applicationContext)
                             },
                             onReminderChange = ::changeReminder,
                             onTimeChange = {
                                 configureReminder(applicationContext, time = it)
                                 reminderTime = it
                             },
-                            onExport = { createBackup.launch("my-habits-backup.json") },
+                            onExport = { createBackup.launch("dayform-backup.json") },
                             onImport = {
                                 openBackup.launch(arrayOf("application/json", "text/plain", "application/octet-stream"))
                             },
                             onCheckForUpdates = { lifecycleScope.launch { updateChecker.check(force = true) } },
+                            onDownload = ::openLink,
                             onAbout = { openLink(ProjectUrl) },
                         )
                     },
@@ -185,11 +189,11 @@ class MainActivity : ComponentActivity() {
         if (enabled && Build.VERSION.SDK_INT >= 33 && !canPostNotifications(this)) {
             requestNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)
         } else {
-            setReminderEnabled(enabled)
+            updateReminderEnabled(enabled)
         }
     }
 
-    private fun setReminderEnabled(enabled: Boolean) {
+    private fun updateReminderEnabled(enabled: Boolean) {
         configureReminder(applicationContext, enabled = enabled)
         reminderEnabled = enabled
     }
@@ -220,87 +224,130 @@ class MainActivity : ComponentActivity() {
     }
 }
 
+private const val DashboardRoute = "dashboard"
+private const val SettingsRoute = "settings"
+private const val NewHabitRoute = "habit/new"
+private const val EditHabitRoute = "habit/{habitId}/edit"
+private const val HabitDetailsRoute = "history/{habitId}"
+
 @Composable
-private fun MyHabitsApp(
+private fun DayformApp(
     repository: HabitRepository,
+    dark: Boolean,
     today: LocalDate,
     update: ReleaseUpdate?,
     onDownloadUpdate: (String) -> Unit,
     onDismissUpdate: (String) -> Unit,
     onHabitsChanged: () -> Unit,
+    onSystemBarAppearance: (Boolean, Boolean) -> Unit,
     settings: @Composable (() -> Unit) -> Unit,
 ) {
     val habits by repository.habits.collectAsStateWithLifecycle()
     val navController = rememberNavController()
+    val entry by navController.currentBackStackEntryAsState()
     val currentDate by rememberUpdatedState(today)
     val currentUpdate by rememberUpdatedState(update)
     val currentSettings by rememberUpdatedState(settings)
+    val route = entry?.destination?.route ?: DashboardRoute
 
-    Scaffold { padding ->
-        NavHost(
-            navController = navController,
-            startDestination = "dashboard",
-            modifier = Modifier.fillMaxSize().padding(padding),
-        ) {
-            composable("dashboard") {
-                DashboardScreen(
-                    habits = habits,
-                    today = currentDate,
-                    update = currentUpdate,
-                    onDownloadUpdate = onDownloadUpdate,
-                    onDismissUpdate = onDismissUpdate,
-                    onOpenSettings = { navController.navigate("settings") },
-                    onOpenHabit = { id -> navController.navigate("history/${Uri.encode(id)}") },
-                    onAddHabit = { name, iconKey ->
-                        if (repository.addHabit(name, iconKey)) onHabitsChanged()
-                    },
-                    onEditHabit = { id, name, iconKey ->
-                        if (repository.editHabit(id, name, iconKey)) onHabitsChanged()
-                    },
-                    onDeleteHabit = { id ->
-                        if (repository.deleteHabit(id)) onHabitsChanged()
-                    },
-                    onMoveHabit = { id, offset ->
-                        if (repository.moveHabit(id, offset)) onHabitsChanged()
-                    },
-                    onToggleToday = { id ->
-                        if (repository.toggleDate(id, LocalDate.now())) onHabitsChanged()
+    SideEffect {
+        onSystemBarAppearance(!dark && route == DashboardRoute, !dark && route != SettingsRoute)
+    }
+
+    NavHost(
+        navController = navController,
+        startDestination = DashboardRoute,
+        modifier = Modifier.fillMaxSize(),
+    ) {
+        composable(DashboardRoute) {
+            DashboardScreen(
+                habits = habits,
+                today = currentDate,
+                update = currentUpdate,
+                onDownloadUpdate = onDownloadUpdate,
+                onDismissUpdate = onDismissUpdate,
+                onOpenSettings = { navController.navigate(SettingsRoute) { launchSingleTop = true } },
+                onOpenHabit = { id -> navController.navigate("history/${Uri.encode(id)}") { launchSingleTop = true } },
+                onAddHabit = { navController.navigate(NewHabitRoute) { launchSingleTop = true } },
+                onEditHabit = { id -> navController.navigate("habit/${Uri.encode(id)}/edit") { launchSingleTop = true } },
+                onDeleteHabit = { id ->
+                    if (repository.deleteHabit(id)) onHabitsChanged()
+                },
+                onMoveHabit = { id, offset ->
+                    if (repository.moveHabit(id, offset)) onHabitsChanged()
+                },
+                onToggleToday = { id ->
+                    if (repository.toggleDate(id, LocalDate.now())) onHabitsChanged()
+                },
+            )
+        }
+        composable(SettingsRoute) {
+            currentSettings { navController.popBackStack() }
+        }
+        composable(NewHabitRoute) { editor ->
+            HabitEditorScreen(
+                onBack = { navController.popBackStack() },
+                onSave = { name, iconKey ->
+                    if (navController.currentBackStackEntry == editor && repository.addHabit(name, iconKey)) {
+                        onHabitsChanged()
+                        navController.popBackStack()
+                    }
+                },
+            )
+        }
+        composable(EditHabitRoute, arguments = listOf(navArgument("habitId") { type = NavType.StringType })) { editor ->
+            val habit = habits.firstOrNull { it.id == editor.arguments?.getString("habitId") }
+            if (habit == null) {
+                MissingHabit(editor) {
+                    if (navController.currentBackStackEntry == editor) navController.popBackStack()
+                }
+            } else {
+                HabitEditorScreen(
+                    habit = habit,
+                    onBack = { navController.popBackStack() },
+                    onSave = { name, iconKey ->
+                        if (navController.currentBackStackEntry == editor) {
+                            if (repository.editHabit(habit.id, name, iconKey)) onHabitsChanged()
+                            navController.popBackStack()
+                        }
                     },
                 )
             }
-            composable("settings") {
-                currentSettings { navController.popBackStack() }
-            }
-            composable(
-                route = "history/{habitId}",
-                arguments = listOf(navArgument("habitId") { type = NavType.StringType }),
-            ) { entry ->
-                val habit = habits.firstOrNull { it.id == entry.arguments?.getString("habitId") }
-                if (habit == null) {
-                    Box(Modifier.fillMaxSize())
-                    LaunchedEffect(entry) {
-                        if (navController.currentBackStackEntry == entry) navController.popBackStack()
-                    }
-                } else {
-                    HistoryScreen(
-                        habit = habit,
-                        today = currentDate,
-                        onBack = { navController.popBackStack() },
-                        onEdit = { name, iconKey ->
-                            if (repository.editHabit(habit.id, name, iconKey)) onHabitsChanged()
-                        },
-                        onDelete = {
-                            navController.popBackStack()
-                            if (repository.deleteHabit(habit.id)) onHabitsChanged()
-                        },
-                        onToggle = { date ->
-                            if (!date.isAfter(LocalDate.now()) && repository.toggleDate(habit.id, date)) {
-                                onHabitsChanged()
-                            }
-                        },
-                    )
+        }
+        composable(
+            HabitDetailsRoute,
+            arguments = listOf(navArgument("habitId") { type = NavType.StringType }),
+        ) { details ->
+            val habit = habits.firstOrNull { it.id == details.arguments?.getString("habitId") }
+            if (habit == null) {
+                MissingHabit(details) {
+                    if (navController.currentBackStackEntry == details) navController.popBackStack()
                 }
+            } else {
+                HistoryScreen(
+                    habit = habit,
+                    today = currentDate,
+                    onBack = { navController.popBackStack() },
+                    onEdit = {
+                        navController.navigate("habit/${Uri.encode(habit.id)}/edit") { launchSingleTop = true }
+                    },
+                    onDelete = {
+                        navController.popBackStack()
+                        if (repository.deleteHabit(habit.id)) onHabitsChanged()
+                    },
+                    onToggle = { date ->
+                        if (!date.isAfter(LocalDate.now()) && repository.toggleDate(habit.id, date)) {
+                            onHabitsChanged()
+                        }
+                    },
+                )
             }
         }
     }
+}
+
+@Composable
+private fun MissingHabit(entry: NavBackStackEntry, onPop: () -> Unit) {
+    Box(Modifier.fillMaxSize())
+    LaunchedEffect(entry) { onPop() }
 }

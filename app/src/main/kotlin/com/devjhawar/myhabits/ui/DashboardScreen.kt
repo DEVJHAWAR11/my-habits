@@ -1,43 +1,44 @@
 package com.devjhawar.myhabits.ui
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.progressSemantics
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.KeyboardArrowRight
-import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconToggleButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -51,19 +52,25 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
-import com.devjhawar.myhabits.ReleaseUpdate
+import androidx.compose.ui.unit.sp
+import com.devjhawar.myhabits.ProjectUrl
 import com.devjhawar.myhabits.R
+import com.devjhawar.myhabits.ReleaseUpdate
 import com.devjhawar.myhabits.data.Habit
-import com.devjhawar.myhabits.data.currentStreak
 import java.time.LocalDate
 import java.time.YearMonth
+import java.time.format.DateTimeFormatter
 import java.time.format.TextStyle
 import java.util.Locale
+
+private enum class HomeTab(val label: Int) { Today(R.string.habits_tab), History(R.string.history_tab) }
+private val DashboardDate = DateTimeFormatter.ofPattern("MMM d, yyyy", Locale.ENGLISH)
 
 @Composable
 internal fun DashboardScreen(
@@ -74,139 +81,228 @@ internal fun DashboardScreen(
     onDismissUpdate: (String) -> Unit,
     onOpenSettings: () -> Unit,
     onOpenHabit: (String) -> Unit,
-    onAddHabit: (String, String) -> Unit,
-    onEditHabit: (String, String, String) -> Unit,
+    onAddHabit: () -> Unit,
+    onEditHabit: (String) -> Unit,
     onDeleteHabit: (String) -> Unit,
     onMoveHabit: (String, Int) -> Unit,
     onToggleToday: (String) -> Unit,
 ) {
-    val currentMonth = YearMonth.from(today)
-    var showAddDialog by rememberSaveable { mutableStateOf(false) }
-    var editHabitId by rememberSaveable { mutableStateOf<String?>(null) }
+    var tab by rememberSaveable { mutableStateOf(HomeTab.Today) }
     var deleteHabitId by rememberSaveable { mutableStateOf<String?>(null) }
+    val todayList = rememberLazyListState()
+    val historyList = rememberLazyListState()
+    val showToday = tab == HomeTab.Today
+    val month = YearMonth.from(today)
+    val dark = LocalDayformDark.current
+    val ink = if (dark) Cream else Ink
 
-    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
-        LazyColumn(
-            modifier = Modifier.widthIn(max = 560.dp).fillMaxSize(),
-            contentPadding = PaddingValues(start = 20.dp, top = 24.dp, end = 20.dp, bottom = 24.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+    Box(Modifier.fillMaxSize().background(if (dark) Ink else Lime), contentAlignment = Alignment.TopCenter) {
+        Column(
+            Modifier.widthIn(max = ContentWidth).fillMaxSize()
+                .statusBarsPadding().navigationBarsPadding(),
         ) {
-            item {
-                Row(modifier = Modifier.padding(bottom = 8.dp), verticalAlignment = Alignment.Top) {
-                    Column(Modifier.weight(1f)) {
-                        Text(
-                            text = stringResource(R.string.habits_title),
-                            style = MaterialTheme.typography.displaySmall,
-                            fontWeight = FontWeight.Bold,
-                        )
-                        Text(
-                            text = currentMonth.format(MonthAndYear),
-                            modifier = Modifier.padding(top = 4.dp),
-                            style = MaterialTheme.typography.bodyLarge,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    IconButton(onClick = onOpenSettings) {
-                        Icon(Icons.Default.Settings, contentDescription = stringResource(R.string.settings))
+            LazyColumn(
+                modifier = Modifier.weight(1f).fillMaxWidth(),
+                state = if (showToday) todayList else historyList,
+                contentPadding = PaddingValues(top = 8.dp, bottom = 18.dp),
+            ) {
+                item {
+                    DashboardHeader(
+                        showToday = showToday,
+                        today = today,
+                        completed = habits.count { today.toString() in it.checkedDates },
+                        total = habits.size,
+                        ink = ink,
+                        dark = dark,
+                        onOpenSettings = onOpenSettings,
+                        onAddHabit = onAddHabit,
+                    )
+                }
+                if (showToday && update != null) {
+                    item { UpdateBanner(update, onDownloadUpdate, onDismissUpdate) }
+                }
+                item {
+                    if (showToday) {
+                        DayformRule(ink, Modifier.padding(horizontal = 18.dp))
+                    } else {
+                        CompletionsHeading(month, ink)
                     }
                 }
-            }
-            if (update != null) {
-                item { UpdateBanner(update, onDownloadUpdate, onDismissUpdate) }
-            }
-            item {
-                Button(
-                    onClick = { showAddDialog = true },
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
-                    shape = RoundedCornerShape(16.dp),
-                ) {
-                    Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(20.dp))
-                    Text(
-                        text = stringResource(R.string.add_habit),
-                        modifier = Modifier.padding(start = 8.dp),
-                        style = MaterialTheme.typography.titleSmall,
+                if (habits.isEmpty()) {
+                    item {
+                        Text(
+                            stringResource(R.string.no_habits),
+                            Modifier.padding(horizontal = 20.dp, vertical = 22.dp),
+                            color = ink,
+                            fontSize = 17.sp,
+                        )
+                    }
+                }
+                itemsIndexed(habits, key = { _, habit -> habit.id }) { index, habit ->
+                    HabitListItem(
+                        habit = habit,
+                        today = today,
+                        month = month,
+                        showToday = showToday,
+                        ink = ink,
+                        dark = dark,
+                        canMoveUp = index > 0,
+                        canMoveDown = index < habits.lastIndex,
+                        onClick = { onOpenHabit(habit.id) },
+                        onToggleToday = { onToggleToday(habit.id) },
+                        onMove = { offset -> onMoveHabit(habit.id, offset) },
+                        onEdit = { onEditHabit(habit.id) },
+                        onDelete = { deleteHabitId = habit.id },
                     )
                 }
             }
-            itemsIndexed(habits, key = { _, habit -> habit.id }) { index, habit ->
-                HabitListItem(
-                    habit = habit,
-                    today = today,
-                    canMoveUp = index > 0,
-                    canMoveDown = index < habits.lastIndex,
-                    onClick = { onOpenHabit(habit.id) },
-                    onToggleToday = { onToggleToday(habit.id) },
-                    onMove = { offset -> onMoveHabit(habit.id, offset) },
-                    onEdit = { editHabitId = habit.id },
-                    onDelete = { deleteHabitId = habit.id },
-                )
-            }
-            item {
-                Box(Modifier.padding(top = 4.dp)) {
-                    MonthSummary(habits, currentMonth)
+            DayformSegments(
+                choices = HomeTab.entries,
+                selected = tab,
+                ink = ink,
+                selectedFill = if (dark) Lime else Ink,
+                selectedInk = if (dark) Ink else Cream,
+                onSelect = { tab = it },
+                modifier = Modifier.padding(start = 18.dp, end = 18.dp, top = 8.dp, bottom = 15.dp),
+                minHeight = 46.dp,
+            ) { choice, color ->
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Icon(
+                        painterResource(
+                            if (choice == HomeTab.Today) R.drawable.ic_habits_grid else R.drawable.ic_history_calendar,
+                        ),
+                        contentDescription = null,
+                        modifier = Modifier.size(23.dp),
+                        tint = color,
+                    )
+                    Text(stringResource(choice.label), color = color, fontSize = 17.sp, fontWeight = FontWeight.Bold)
                 }
             }
         }
     }
 
-    if (showAddDialog) {
-        HabitEditorDialog(
-            onDismiss = { showAddDialog = false },
-            onSave = { name, iconKey ->
-                onAddHabit(name, iconKey)
-                showAddDialog = false
-            },
-        )
-    }
-    habits.firstOrNull { it.id == editHabitId }?.let { habit ->
-        HabitEditorDialog(
-            habit = habit,
-            onDismiss = { editHabitId = null },
-            onSave = { name, iconKey ->
-                onEditHabit(habit.id, name, iconKey)
-                editHabitId = null
-            },
-        )
-    }
     habits.firstOrNull { it.id == deleteHabitId }?.let { habit ->
         DeleteHabitDialog(
             habitName = habit.name,
             onDismiss = { deleteHabitId = null },
             onDelete = {
-                onDeleteHabit(habit.id)
                 deleteHabitId = null
+                onDeleteHabit(habit.id)
             },
         )
     }
 }
 
 @Composable
-private fun UpdateBanner(update: ReleaseUpdate, onDownload: (String) -> Unit, onDismiss: (String) -> Unit) {
-    Surface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = HabitCardShape,
-        color = CheckedGreen,
-        contentColor = Color.White,
-    ) {
+private fun DashboardHeader(
+    showToday: Boolean,
+    today: LocalDate,
+    completed: Int,
+    total: Int,
+    ink: Color,
+    dark: Boolean,
+    onOpenSettings: () -> Unit,
+    onAddHabit: () -> Unit,
+) {
+    Column {
         Row(
-            modifier = Modifier.padding(start = 16.dp, end = 4.dp),
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
-                text = stringResource(R.string.update_available, update.tag),
-                modifier = Modifier.weight(1f),
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.SemiBold,
+                stringResource(R.string.app_name),
+                Modifier.weight(1f),
+                fontSize = 28.sp,
+                fontWeight = FontWeight.Bold,
+                color = ink,
+                maxLines = 1,
             )
-            update.downloadUrl?.let { url ->
-                TextButton(onClick = { onDownload(url) }) {
-                    Text(stringResource(R.string.download), color = Color.White)
-                }
+            IconButton(onClick = onOpenSettings) {
+                Icon(Icons.Outlined.Settings, stringResource(R.string.settings), Modifier.size(21.dp), tint = ink)
             }
-            IconButton(onClick = { onDismiss(update.tag) }) {
-                Icon(Icons.Default.Close, contentDescription = stringResource(R.string.dismiss_update))
+            if (showToday) {
+                AddHabitPill(onAddHabit, dark)
+            } else {
+                Text(today.format(DashboardDate), fontSize = 16.sp, fontWeight = FontWeight.Medium, color = ink)
             }
         }
+
+        BoxWithConstraints(Modifier.fillMaxWidth().padding(top = 10.dp)) {
+            val pageWidth = maxWidth.value
+            val size = (pageWidth * (if (showToday) 0.291f else 0.246f)).coerceIn(52f, 138f)
+            val heroHeight = (pageWidth * (if (showToday) 0.59f else 0.55f)).coerceIn(150f, 280f)
+            BirdArt(
+                body = if (dark) Lime else Cobalt,
+                trail = ink,
+                modifier = Modifier.align(Alignment.TopEnd)
+                    .fillMaxWidth(if (showToday) 0.66f else 0.81f)
+                    .height(heroHeight.dp),
+                dashboardTrail = true,
+            )
+            Column(Modifier.padding(start = 18.dp, top = if (showToday) 9.dp else 0.dp)) {
+                DisplayText(
+                    if (showToday) stringResource(R.string.today) else stringResource(R.string.habits_hero),
+                    size.sp,
+                    ink,
+                    maxLines = if (showToday) 1 else 2,
+                    lineHeight = (size * 0.94f).sp,
+                    horizontalScale = 0.84f,
+                )
+                if (showToday) {
+                    Text(
+                        stringResource(R.string.today_progress, completed, total),
+                        Modifier.padding(top = 14.dp),
+                        color = ink,
+                        fontSize = 19.sp,
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
+            }
+        }
+
+        if (showToday) {
+            Spacer(Modifier.height(10.dp))
+        } else {
+            AddHabitPill(onAddHabit, dark, Modifier.fillMaxWidth().padding(horizontal = 18.dp), fullWidth = true)
+        }
+    }
+}
+
+@Composable
+private fun AddHabitPill(onClick: () -> Unit, dark: Boolean, modifier: Modifier = Modifier, fullWidth: Boolean = false) {
+    DayformPill(
+        onClick,
+        fill = if (dark) Lime else Ink,
+        ink = if (dark) Ink else Cream,
+        modifier = modifier,
+        minHeight = if (fullWidth) 44.dp else 34.dp,
+    ) {
+        Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(if (fullWidth) 23.dp else 19.dp))
+        Spacer(Modifier.width(5.dp))
+        Text(
+            stringResource(R.string.add_habit),
+            fontSize = if (fullWidth) 21.sp else 15.sp,
+            fontWeight = FontWeight.Bold,
+        )
+    }
+}
+
+@Composable
+private fun CompletionsHeading(month: YearMonth, ink: Color) {
+    Row(
+        Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 18.dp, bottom = 14.dp),
+        horizontalArrangement = Arrangement.spacedBy(13.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            stringResource(R.string.month_completions, month.month.getDisplayName(TextStyle.FULL, Locale.ENGLISH))
+                .uppercase(Locale.ROOT),
+            fontSize = 12.sp,
+            letterSpacing = 1.8.sp,
+            fontWeight = FontWeight.Bold,
+            color = ink,
+        )
+        DayformRule(ink, Modifier.weight(1f))
     }
 }
 
@@ -215,6 +311,10 @@ private fun UpdateBanner(update: ReleaseUpdate, onDownload: (String) -> Unit, on
 private fun HabitListItem(
     habit: Habit,
     today: LocalDate,
+    month: YearMonth,
+    showToday: Boolean,
+    ink: Color,
+    dark: Boolean,
     canMoveUp: Boolean,
     canMoveDown: Boolean,
     onClick: () -> Unit,
@@ -224,144 +324,101 @@ private fun HabitListItem(
     onDelete: () -> Unit,
 ) {
     var menuOpen by remember { mutableStateOf(false) }
-    val checked = today.toString() in habit.checkedDates
-    val streak = remember(habit.checkedDates, today) { habit.currentStreak(today) }
+    val menuShape = RoundedCornerShape(20.dp)
 
-    Box {
-        Surface(modifier = Modifier.fillMaxWidth(), shape = HabitCardShape, border = HabitCardBorder) {
+    Box(Modifier.padding(horizontal = if (showToday) 18.dp else 12.dp)) {
+        Column(Modifier.fillMaxWidth()) {
             Row(
-                modifier = Modifier.combinedClickable(
-                    onClick = onClick,
-                    onLongClick = { menuOpen = true },
-                    onLongClickLabel = stringResource(R.string.more_options),
-                ).heightIn(min = 68.dp).padding(horizontal = 16.dp, vertical = 10.dp),
+                modifier = Modifier.fillMaxWidth().clip(menuShape)
+                    .background(
+                        when {
+                            !menuOpen -> Color.Transparent
+                            dark -> Color(0xFF303326)
+                            else -> Color(0xFFBBC943)
+                        },
+                    ),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Box(
-                    modifier = Modifier.size(40.dp)
-                        .background(MaterialTheme.colorScheme.primaryContainer, RoundedCornerShape(12.dp)),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        imageVector = HabitIcon.fromKey(habit.iconKey).image,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                    )
-                }
-                Column(Modifier.weight(1f).padding(start = 12.dp)) {
-                    Text(
-                        text = habit.name,
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Text(
-                        text = pluralStringResource(R.plurals.day_streak, streak, streak),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                IconToggleButton(checked = checked, onCheckedChange = { onToggleToday() }) {
-                    Box(
-                        modifier = Modifier.size(32.dp).then(
-                            if (checked) Modifier.background(CheckedGreen, CircleShape)
-                            else Modifier.border(1.dp, MaterialTheme.colorScheme.outline, CircleShape),
-                        ),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Check,
-                            contentDescription = stringResource(R.string.check_in_today, habit.name),
-                            tint = if (checked) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(19.dp),
-                        )
-                    }
-                }
-                Icon(Icons.Default.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-        }
-        DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-            DropdownMenuItem(
-                text = { Text(stringResource(R.string.move_up)) },
-                enabled = canMoveUp,
-                onClick = {
-                    menuOpen = false
-                    onMove(-1)
-                },
-            )
-            DropdownMenuItem(
-                text = { Text(stringResource(R.string.move_down)) },
-                enabled = canMoveDown,
-                onClick = {
-                    menuOpen = false
-                    onMove(1)
-                },
-            )
-            DropdownMenuItem(
-                text = { Text(stringResource(R.string.edit)) },
-                onClick = {
-                    menuOpen = false
-                    onEdit()
-                },
-            )
-            DropdownMenuItem(
-                text = { Text(stringResource(R.string.delete), color = MaterialTheme.colorScheme.error) },
-                onClick = {
-                    menuOpen = false
-                    onDelete()
-                },
-            )
-        }
-    }
-}
-
-@Composable
-private fun MonthSummary(habits: List<Habit>, month: YearMonth) {
-    HabitPanel {
-        Text(
-            text = stringResource(R.string.month_summary, month.month.getDisplayName(TextStyle.FULL, Locale.ENGLISH)),
-            style = MaterialTheme.typography.titleLarge,
-            fontWeight = FontWeight.Bold,
-        )
-        Column(
-            modifier = Modifier.padding(top = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
-        ) {
-            if (habits.isEmpty()) {
-                Text(stringResource(R.string.no_habits), color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            val days = month.lengthOfMonth()
-            for (habit in habits) {
-                val checked = (1..days).count { day -> month.atDay(day).toString() in habit.checkedDates }
-                val progress = checked.toFloat() / days
                 Row(
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    modifier = Modifier.weight(1f).heightIn(min = if (showToday) 90.dp else 75.dp)
+                        .combinedClickable(
+                            onClick = onClick,
+                            onLongClick = { menuOpen = true },
+                            onLongClickLabel = stringResource(R.string.more_options),
+                        )
+                        .padding(horizontal = if (showToday) 6.dp else 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(if (showToday) 12.dp else 9.dp),
                 ) {
-                    Text(
-                        text = habit.name,
-                        modifier = Modifier.weight(0.8f),
-                        style = MaterialTheme.typography.bodyMedium,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
+                    if (!showToday) {
+                        Icon(painterResource(R.drawable.ic_drag_handle), null, Modifier.size(17.dp), tint = ink)
+                    }
+                    HabitGlyph(
+                        HabitIcon.fromKey(habit.iconKey),
+                        tint = ink,
+                        modifier = Modifier.size(if (showToday) 49.dp else 36.dp),
                     )
-                    Box(
-                        modifier = Modifier.weight(1.4f).height(8.dp)
-                            .clip(RoundedCornerShape(50))
-                            .background(MaterialTheme.colorScheme.surfaceVariant)
-                            .progressSemantics(progress),
-                    ) {
-                        Box(
-                            Modifier.fillMaxWidth(progress).height(8.dp)
-                                .background(CheckedGreen, RoundedCornerShape(50)),
+                    DisplayText(habit.name, if (showToday) 37.sp else 31.sp, ink, Modifier.weight(1f))
+                    if (!showToday) {
+                        val days = month.lengthOfMonth()
+                        val checked = (1..days).count { month.atDay(it).toString() in habit.checkedDates }
+                        Text(
+                            stringResource(R.string.month_progress, checked, days),
+                            color = ink,
+                            fontSize = 17.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
                         )
                     }
+                    Icon(Icons.Default.KeyboardArrowRight, null, Modifier.size(26.dp), tint = ink)
+                }
+                if (showToday) {
+                    TodayCheckbox(
+                        checked = today.toString() in habit.checkedDates,
+                        label = stringResource(R.string.check_in_today, habit.name),
+                        ink = ink,
+                        onClick = onToggleToday,
+                    )
+                }
+            }
+            DayformRule(ink, Modifier.padding(horizontal = if (showToday) 0.dp else 6.dp))
+        }
+
+        Box(Modifier.align(Alignment.BottomEnd)) {
+            DropdownMenu(
+                expanded = menuOpen,
+                onDismissRequest = { menuOpen = false },
+                modifier = Modifier.widthIn(min = 216.dp, max = 270.dp),
+                offset = DpOffset(0.dp, (-12).dp),
+                shape = menuShape,
+                containerColor = Cream,
+                tonalElevation = 0.dp,
+                shadowElevation = 7.dp,
+            ) {
+                Column(Modifier.padding(horizontal = 15.dp, vertical = 3.dp)) {
+                    DisplayText(habit.name, 30.sp, Ink, Modifier.padding(bottom = 2.dp))
+                    HabitMenuItem(R.string.move_up, R.drawable.ic_move_up, canMoveUp) {
+                        menuOpen = false
+                        onMove(-1)
+                    }
+                    HabitMenuItem(R.string.move_down, R.drawable.ic_move_down, canMoveDown) {
+                        menuOpen = false
+                        onMove(1)
+                    }
+                    HabitMenuItem(R.string.edit_habit, R.drawable.ic_edit_habit) {
+                        menuOpen = false
+                        onEdit()
+                    }
+                    HabitMenuItem(R.string.delete_habit, R.drawable.ic_delete_habit) {
+                        menuOpen = false
+                        onDelete()
+                    }
                     Text(
-                        text = stringResource(R.string.month_progress, checked, days),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
+                        stringResource(R.string.widget_order),
+                        Modifier.padding(top = 9.dp, bottom = 4.dp),
+                        color = Ink,
+                        fontStyle = FontStyle.Italic,
+                        fontSize = 14.sp,
                     )
                 }
             }
@@ -370,74 +427,80 @@ private fun MonthSummary(habits: List<Habit>, month: YearMonth) {
 }
 
 @Composable
-internal fun HabitEditorDialog(habit: Habit? = null, onDismiss: () -> Unit, onSave: (String, String) -> Unit) {
-    var name by rememberSaveable(habit?.id) { mutableStateOf(habit?.name.orEmpty()) }
-    var selectedIconKey by rememberSaveable(habit?.id) {
-        mutableStateOf(habit?.iconKey ?: HabitIcon.Book.key)
-    }
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = {
-            Text(
-                stringResource(if (habit == null) R.string.add_habit else R.string.edit_habit),
-                fontWeight = FontWeight.Bold,
-            )
-        },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                OutlinedTextField(
-                    value = name,
-                    onValueChange = { name = it },
-                    modifier = Modifier.fillMaxWidth(),
-                    label = { Text(stringResource(R.string.habit_name)) },
-                    singleLine = true,
-                )
-                Row(
-                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(2.dp),
-                ) {
-                    for (icon in HabitIcon.entries) {
-                        val selected = selectedIconKey == icon.key
-                        IconToggleButton(
-                            checked = selected,
-                            onCheckedChange = { selectedIconKey = icon.key },
-                        ) {
-                            val colors = MaterialTheme.colorScheme
-                            Box(
-                                modifier = Modifier.size(40.dp).background(
-                                    color = if (selected) colors.primaryContainer else Color.Transparent,
-                                    shape = CircleShape,
-                                ),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Icon(
-                                    imageVector = icon.image,
-                                    contentDescription = icon.label,
-                                    tint = if (selected) colors.primary else colors.onSurfaceVariant,
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-        },
-        confirmButton = {
-            TextButton(onClick = { onSave(name, selectedIconKey) }, enabled = name.isNotBlank()) {
-                Text(stringResource(R.string.save))
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) }
-        },
+private fun HabitMenuItem(label: Int, icon: Int, enabled: Boolean = true, onClick: () -> Unit) {
+    val color = if (enabled) Ink else Ink.copy(alpha = 0.36f)
+    DropdownMenuItem(
+        text = { Text(stringResource(label), color = color, fontWeight = FontWeight.Bold, fontSize = 16.sp) },
+        leadingIcon = { Icon(painterResource(icon), null, Modifier.size(23.dp), tint = color) },
+        enabled = enabled,
+        contentPadding = PaddingValues(horizontal = 2.dp),
+        onClick = onClick,
     )
+    DayformRule(Ink)
+}
+
+@Composable
+private fun TodayCheckbox(checked: Boolean, label: String, ink: Color, onClick: () -> Unit) {
+    val shape = RoundedCornerShape(9.dp)
+    IconToggleButton(
+        checked = checked,
+        onCheckedChange = { onClick() },
+        modifier = Modifier.padding(end = 3.dp).size(49.dp),
+    ) {
+        Box(
+            Modifier.size(43.dp).then(
+                if (checked) Modifier.background(Cobalt, shape) else Modifier.border(2.dp, ink, shape),
+            ),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                Icons.Default.Check,
+                contentDescription = label,
+                modifier = Modifier.size(30.dp),
+                tint = if (checked) Color.White else Color.Transparent,
+            )
+        }
+    }
+}
+
+@Composable
+private fun UpdateBanner(update: ReleaseUpdate, onDownload: (String) -> Unit, onDismiss: (String) -> Unit) {
+    Surface(
+        modifier = Modifier.fillMaxWidth().padding(start = 18.dp, end = 18.dp, bottom = 14.dp),
+        shape = RoundedCornerShape(15.dp),
+        border = if (LocalDayformDark.current) BorderStroke(1.dp, Cream) else null,
+        color = Ink,
+        contentColor = Cream,
+    ) {
+        Row(
+            Modifier.padding(start = 12.dp, top = 5.dp, bottom = 5.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                stringResource(R.string.update_available_version, update.tag),
+                Modifier.weight(1f),
+                fontSize = 14.sp,
+                fontWeight = FontWeight.SemiBold,
+            )
+            DayformPill(
+                onClick = { onDownload(update.downloadUrl ?: "$ProjectUrl/releases/latest") },
+                fill = Lime,
+                ink = Ink,
+            ) {
+                Text(stringResource(R.string.download), fontWeight = FontWeight.Bold)
+            }
+            IconButton(onClick = { onDismiss(update.tag) }) {
+                Icon(Icons.Default.Close, stringResource(R.string.dismiss_update))
+            }
+        }
+    }
 }
 
 @Composable
 internal fun DeleteHabitDialog(habitName: String, onDismiss: () -> Unit, onDelete: () -> Unit) {
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.delete_title, habitName)) },
+        title = { Text(stringResource(R.string.delete_title, habitName), fontFamily = Anton) },
         text = { Text(stringResource(R.string.delete_message)) },
         confirmButton = {
             TextButton(onClick = onDelete) {

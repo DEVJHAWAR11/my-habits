@@ -91,7 +91,7 @@ class ReminderWorker(context: Context, parameters: WorkerParameters) : Coroutine
             if (today == inputData.getString(DateKey) && today != preferences.lastReminderDate) {
                 val pending = HabitRepository.getInstance(context).habits.value
                     .filter { today !in it.checkedDates }
-                    .joinToString(", ") { it.name }
+                    .map { it.name }
                 if (pending.isNotEmpty() && postReminder(context, pending)) {
                     preferences.lastReminderDate = today
                 }
@@ -135,18 +135,21 @@ internal fun canPostNotifications(context: Context): Boolean =
         PackageManager.PERMISSION_GRANTED
 
 @SuppressLint("MissingPermission")
-private fun postReminder(context: Context, pending: String): Boolean {
+private fun postReminder(context: Context, pending: List<String>): Boolean {
     val manager = context.getSystemService(NotificationManager::class.java) ?: return false
     if (!canPostNotifications(context) || !manager.areNotificationsEnabled()) return false
     createReminderChannel(context)
     val openApp = Intent(context, MainActivity::class.java)
         .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
     val click = PendingIntent.getActivity(context, 0, openApp, PendingIntent.FLAG_IMMUTABLE)
+    val title = context.resources.getQuantityString(R.plurals.reminder_notification_title, pending.size, pending.size)
+    val names = pending.joinToString(" · ")
     val notification = Notification.Builder(context, ChannelId)
         .setSmallIcon(R.drawable.ic_reminder)
-        .setContentTitle(context.getString(R.string.reminder_notification_title))
-        .setContentText(pending)
-        .setStyle(Notification.BigTextStyle().bigText(pending))
+        .setColor(context.getColor(R.color.dayform_cobalt))
+        .setContentTitle(title)
+        .setContentText(names)
+        .setStyle(Notification.BigTextStyle().bigText(names))
         .setContentIntent(click)
         .setAutoCancel(true)
         .build()

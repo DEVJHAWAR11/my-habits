@@ -82,7 +82,7 @@ internal class UpdateChecker(context: Context) {
             connection.connectTimeout = 8_000
             connection.readTimeout = 8_000
             connection.setRequestProperty("Accept", "application/vnd.github+json")
-            connection.setRequestProperty("User-Agent", "My-Habits/${BuildConfig.VERSION_NAME}")
+            connection.setRequestProperty("User-Agent", "Dayform/${BuildConfig.VERSION_NAME}")
             if (connection.responseCode != HttpURLConnection.HTTP_OK) throw IOException("GitHub release unavailable")
             val release = connection.inputStream.bufferedReader(Charsets.UTF_8).use { JSONObject(it.readText()) }
             val tag = release.getString("tag_name")

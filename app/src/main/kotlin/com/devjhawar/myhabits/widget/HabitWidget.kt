@@ -10,9 +10,9 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.glance.ColorFilter
 import androidx.glance.GlanceId
 import androidx.glance.GlanceModifier
 import androidx.glance.Image
@@ -55,14 +55,21 @@ import androidx.glance.text.TextStyle
 import androidx.glance.unit.ColorProvider as FixedColorProvider
 import com.devjhawar.myhabits.MainActivity
 import com.devjhawar.myhabits.R
+import com.devjhawar.myhabits.data.AppPreferences
 import com.devjhawar.myhabits.data.Habit
 import com.devjhawar.myhabits.data.HabitRepository
+import com.devjhawar.myhabits.data.ThemeChoice
 import com.devjhawar.myhabits.data.currentStreak
+import com.devjhawar.myhabits.ui.Cobalt
+import com.devjhawar.myhabits.ui.Cream
+import com.devjhawar.myhabits.ui.Ink
 import com.devjhawar.myhabits.ui.FullDate
 import java.time.DayOfWeek
 import java.time.LocalDate
+import java.time.format.DateTimeFormatter
 import java.time.format.DateTimeParseException
 import java.time.temporal.TemporalAdjusters
+import java.util.Locale
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -72,11 +79,10 @@ import kotlinx.coroutines.launch
 
 private val HabitIdKey = ActionParameters.Key<String>("habitId")
 private val DateKey = ActionParameters.Key<String>("date")
-private val TextColor = ColorProvider(day = Color(0xFF1F1F1F), night = Color(0xFFF1F1F1))
-private val LabelColor = ColorProvider(day = Color(0xFF646464), night = Color(0xFFBABDBA))
-private val TodayColor = ColorProvider(day = Color(0xFF2E7D32), night = Color(0xFF9BD39D))
+private val WeekDate = DateTimeFormatter.ofPattern("MMM d", Locale.ENGLISH)
 private val WeekdayLabels = listOf("M", "T", "W", "T", "F", "S", "S")
 private val WidgetToday = MutableStateFlow(LocalDate.now())
+private val WidgetTheme = MutableStateFlow(ThemeChoice.System)
 private val WidgetUpdateScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
 internal fun requestWidgetUpdate(context: Context) {
@@ -94,6 +100,7 @@ internal fun requestWidgetUpdate(context: Context) {
 
 internal suspend fun refreshWidgets(context: Context) {
     WidgetToday.value = LocalDate.now()
+    WidgetTheme.value = AppPreferences(context).theme
     HabitWidget().updateAll(context)
 }
 
@@ -136,10 +143,12 @@ class HabitWidget : GlanceAppWidget() {
     override suspend fun provideGlance(context: Context, id: GlanceId) {
         val repository = HabitRepository.getInstance(context)
         WidgetToday.value = LocalDate.now()
+        WidgetTheme.value = AppPreferences(context).theme
         provideContent {
             val habits by repository.habits.collectAsState()
             val today by WidgetToday.collectAsState()
-            HabitWidgetContent(habits, today)
+            val theme by WidgetTheme.collectAsState()
+            HabitWidgetContent(habits, today, theme)
         }
     }
 }
@@ -157,105 +166,126 @@ class ToggleHabitDateAction : ActionCallback {
     }
 }
 
+private fun widgetColor(theme: ThemeChoice, day: Color, night: Color): androidx.glance.unit.ColorProvider =
+    when (theme) {
+        ThemeChoice.System -> ColorProvider(day = day, night = night)
+        ThemeChoice.Light -> FixedColorProvider(day)
+        ThemeChoice.Dark -> FixedColorProvider(night)
+    }
+
+private fun weekRange(monday: LocalDate): String {
+    val sunday = monday.plusDays(6)
+    val start = monday.format(WeekDate)
+    val end = if (monday.month == sunday.month) sunday.dayOfMonth.toString() else sunday.format(WeekDate)
+    return "$start–$end"
+}
+
 @Composable
-private fun HabitWidgetContent(habits: List<Habit>, today: LocalDate) {
+private fun HabitWidgetContent(habits: List<Habit>, today: LocalDate, theme: ThemeChoice) {
     val context = LocalContext.current
     val size = LocalSize.current
-    val short = size.height < 88.dp
+    val short = size.height < 90.dp
     val compact = short || size.width < 215.dp
-    val inset = if (compact) 6.dp else 10.dp
+    val showWeekRange = size.height >= 107.dp
+    val inset = if (compact) 6.dp else 11.dp
     val verticalInset = if (short) 4.dp else inset
     val width = size.width - inset * 2
     val height = size.height - verticalInset * 2
-    val nameWidth = if (compact) width * 0.73f else width * 0.32f
+    val nameWidth = if (compact) width * 0.73f else width * 0.23f
     val dayCount = if (compact) 1 else 7
     val columnWidth = (width - nameWidth) / dayCount
-    val minimumRowHeight = if (short) 22.dp else 26.dp
-    val headerHeight = when {
-        size.height < 56.dp -> 19.dp
+    val minimumRowHeight = if (short) 20.dp else 24.dp
+    val titleHeight = when {
         short -> 22.dp
-        size.width >= 340.dp && size.height >= 150.dp -> 32.dp
-        else -> 26.dp
+        size.width >= 330.dp -> 34.dp
+        else -> 27.dp
     }
-    val labelHeight = when {
-        compact -> 0.dp
-        size.width >= 340.dp -> 20.dp
-        else -> 16.dp
-    }
-    val available = height - headerHeight - labelHeight
+    val rangeHeight = if (showWeekRange) 17.dp else 0.dp
+    val labelHeight = if (compact) 0.dp else if (size.width >= 330.dp) 20.dp else 16.dp
+    val available = (height - titleHeight - rangeHeight - labelHeight).coerceAtLeast(1.dp)
     val capacity = (available.value / minimumRowHeight.value).toInt().coerceAtLeast(1)
     val footerHeight = if (!short && habits.size > capacity && available >= minimumRowHeight + 16.dp) 16.dp else 0.dp
     val bodyHeight = available - footerHeight
     val visibleCount = minOf(habits.size, (bodyHeight.value / minimumRowHeight.value).toInt().coerceAtLeast(1))
     val hidden = habits.size - visibleCount
-    val rowHeight = (bodyHeight / visibleCount.coerceAtLeast(1)).coerceAtLeast(1.dp)
+    val rowHeight = bodyHeight / visibleCount.coerceAtLeast(1)
     val spacing = if (compact) 3.dp else 5.dp
-    val cellSize = (minOf(columnWidth, rowHeight) - spacing).coerceIn(1.dp, 56.dp)
-    val weekdaySize = (12f + (cellSize.value - 25f) / 10f).coerceIn(12f, 15f).sp
+    val cellSize = (minOf(columnWidth, rowHeight) - spacing).coerceAtLeast(1.dp)
+    val weekdaySize = (11f + (cellSize.value - 20f) / 7f).coerceIn(10f, 16f).sp
     val inlineOverflow = hidden > 0 && footerHeight == 0.dp
-    val titleSize = if (inlineOverflow && size.width < 130.dp) {
-        13.sp
-    } else {
-        (16f + (cellSize.value - 24f) / 8f).coerceIn(16f, 20f).sp
+    val tightHeader = inlineOverflow && size.width < 145.dp
+    val titleSize = when {
+        tightHeader -> 13.sp
+        compact -> 16.sp
+        else -> (20f + (cellSize.value - 22f) / 3f).coerceIn(19f, 28f).sp
     }
     val monday = today.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
     val dates = if (compact) listOf(today) else List(7) { monday.plusDays(it.toLong()) }
+    val textColor = widgetColor(theme, Ink, Cream)
+    val card = when (theme) {
+        ThemeChoice.System -> R.drawable.widget_background
+        ThemeChoice.Light -> R.drawable.widget_background_light
+        ThemeChoice.Dark -> R.drawable.widget_background_dark
+    }
     val openApp = actionStartActivity<MainActivity>()
 
     Column(
         modifier = GlanceModifier.fillMaxSize()
             .appWidgetBackground()
-            .background(ImageProvider(R.drawable.widget_background))
+            .background(ImageProvider(card))
             .cornerRadius(R.dimen.widget_background_radius)
             .padding(horizontal = inset, vertical = verticalInset),
     ) {
+        Column(
+            modifier = GlanceModifier.fillMaxWidth().height(titleHeight + rangeHeight).clickable(openApp),
+        ) {
+            Row(
+                modifier = GlanceModifier.fillMaxWidth().height(titleHeight),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = context.getString(R.string.app_name),
+                    modifier = GlanceModifier.defaultWeight(),
+                    style = TextStyle(color = textColor, fontSize = titleSize, fontWeight = FontWeight.Bold),
+                    maxLines = 1,
+                )
+                if (inlineOverflow) {
+                    Text(
+                        context.getString(R.string.widget_more, hidden),
+                        modifier = GlanceModifier.padding(end = if (tightHeader) 0.dp else 5.dp),
+                        style = TextStyle(color = textColor, fontSize = 10.sp),
+                        maxLines = 1,
+                    )
+                }
+                if (!tightHeader) {
+                    Image(
+                        provider = ImageProvider(R.drawable.ic_widget_open),
+                        contentDescription = context.getString(R.string.widget_open),
+                        modifier = GlanceModifier.size(if (short) 14.dp else 19.dp),
+                        colorFilter = ColorFilter.tint(textColor),
+                    )
+                }
+            }
+            if (showWeekRange) {
+                Text(
+                    weekRange(monday),
+                    style = TextStyle(color = textColor, fontSize = if (size.width >= 330.dp) 14.sp else 12.sp),
+                    maxLines = 1,
+                )
+            }
+        }
         if (habits.isEmpty()) {
             Box(
-                modifier = GlanceModifier.fillMaxSize().clickable(openApp),
+                modifier = GlanceModifier.fillMaxWidth().defaultWeight().clickable(openApp),
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
                     context.getString(R.string.widget_empty),
-                    style = TextStyle(color = LabelColor, fontSize = 12.sp, textAlign = TextAlign.Center),
+                    style = TextStyle(color = textColor, fontSize = 12.sp, textAlign = TextAlign.Center),
                     maxLines = 2,
                 )
             }
             return@Column
-        }
-
-        Row(
-            modifier = GlanceModifier.fillMaxWidth().height(headerHeight).clickable(openApp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                text = context.getString(
-                    if (inlineOverflow && size.width < 112.dp) R.string.widget_short_title else R.string.habits_title,
-                ),
-                modifier = GlanceModifier.defaultWeight(),
-                style = TextStyle(
-                    color = TextColor,
-                    fontSize = titleSize,
-                    fontWeight = FontWeight.Bold,
-                ),
-                maxLines = 1,
-            )
-            if (inlineOverflow) {
-                Text(
-                    context.getString(R.string.widget_more, hidden),
-                    style = TextStyle(color = LabelColor, fontSize = 10.sp),
-                    maxLines = 1,
-                )
-            } else if (!compact) {
-                Image(
-                    provider = ImageProvider(R.drawable.ic_widget_open),
-                    contentDescription = null,
-                    modifier = GlanceModifier.size(18.dp),
-                )
-            } else {
-                Box(GlanceModifier.width(columnWidth), contentAlignment = Alignment.Center) {
-                    WidgetDayLabel(today, today, weekdaySize)
-                }
-            }
         }
         if (!compact) {
             Row(GlanceModifier.fillMaxWidth().height(labelHeight)) {
@@ -265,7 +295,15 @@ private fun HabitWidgetContent(habits: List<Habit>, today: LocalDate) {
                         GlanceModifier.defaultWeight().fillMaxHeight(),
                         contentAlignment = Alignment.Center,
                     ) {
-                        WidgetDayLabel(date, today, weekdaySize)
+                        Text(
+                            WeekdayLabels[date.dayOfWeek.value - 1],
+                            style = TextStyle(
+                                color = textColor,
+                                fontSize = weekdaySize,
+                                fontWeight = if (date == today) FontWeight.Bold else FontWeight.Normal,
+                            ),
+                            maxLines = 1,
+                        )
                     }
                 }
             }
@@ -282,7 +320,13 @@ private fun HabitWidgetContent(habits: List<Habit>, today: LocalDate) {
                 Column(groupHeight.fillMaxWidth()) {
                     for (habit in group) {
                         WidgetHabitRow(
-                            habit, dates, today, nameWidth, cellSize, compact && inlineOverflow,
+                            habit = habit,
+                            dates = dates,
+                            today = today,
+                            nameWidth = nameWidth,
+                            cellSize = cellSize,
+                            compact = compact,
+                            textColor = textColor,
                             modifier = GlanceModifier.fillMaxWidth().defaultWeight(),
                         )
                     }
@@ -296,25 +340,12 @@ private fun HabitWidgetContent(habits: List<Habit>, today: LocalDate) {
             ) {
                 Text(
                     context.getString(R.string.widget_more, hidden),
-                    style = TextStyle(color = LabelColor, fontSize = 11.sp),
+                    style = TextStyle(color = textColor, fontSize = 11.sp),
                     maxLines = 1,
                 )
             }
         }
     }
-}
-
-@Composable
-private fun WidgetDayLabel(date: LocalDate, today: LocalDate, fontSize: TextUnit) {
-    Text(
-        WeekdayLabels[date.dayOfWeek.value - 1],
-        style = TextStyle(
-            color = if (date == today) TodayColor else LabelColor,
-            fontSize = fontSize,
-            fontWeight = if (date == today) FontWeight.Bold else FontWeight.Normal,
-        ),
-        maxLines = 1,
-    )
 }
 
 @Composable
@@ -324,26 +355,31 @@ private fun WidgetHabitRow(
     today: LocalDate,
     nameWidth: Dp,
     cellSize: Dp,
-    showDayInCell: Boolean,
+    compact: Boolean,
+    textColor: androidx.glance.unit.ColorProvider,
     modifier: GlanceModifier,
 ) {
     val context = LocalContext.current
     Row(modifier, verticalAlignment = Alignment.CenterVertically) {
         Row(
-            modifier = GlanceModifier.width(nameWidth).padding(end = 6.dp),
+            modifier = GlanceModifier.width(nameWidth).padding(end = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
                 text = habit.name,
                 modifier = GlanceModifier.defaultWeight(),
-                style = TextStyle(color = TextColor, fontSize = (13f + (cellSize.value - 20f) / 7f).coerceIn(13f, 18f).sp),
+                style = TextStyle(
+                    color = textColor,
+                    fontSize = (13f + (cellSize.value - 20f) / 4f).coerceIn(12f, 27f).sp,
+                    fontWeight = FontWeight.Bold,
+                ),
                 maxLines = 1,
             )
             if (nameWidth >= 105.dp) {
                 Text(
                     context.getString(R.string.widget_streak, habit.currentStreak(today)),
                     modifier = GlanceModifier.padding(start = 4.dp),
-                    style = TextStyle(color = LabelColor, fontSize = 11.sp),
+                    style = TextStyle(color = textColor, fontSize = 11.sp),
                     maxLines = 1,
                 )
             }
@@ -376,13 +412,17 @@ private fun WidgetHabitRow(
                     GlanceModifier.size(cellSize).background(ImageProvider(background)),
                     contentAlignment = Alignment.Center,
                 ) {
-                    if (showDayInCell) {
+                    if (checked) {
+                        Image(
+                            provider = ImageProvider(R.drawable.ic_widget_check),
+                            contentDescription = null,
+                            modifier = GlanceModifier.size(cellSize * 0.84f),
+                        )
+                    } else if (compact && cellSize >= 18.dp) {
                         Text(
                             WeekdayLabels[date.dayOfWeek.value - 1],
                             style = TextStyle(
-                                color = FixedColorProvider(
-                                    if (checked) Color.White else Color(0xFF2E7D32),
-                                ),
+                                color = FixedColorProvider(Cobalt),
                                 fontSize = 10.sp,
                                 fontWeight = FontWeight.Bold,
                             ),
